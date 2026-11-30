@@ -255,3 +255,49 @@ ADMIN
 HDEL user:10 city role
 :2
 ```
+
+---
+
+### 6. List 자료구조 명령어
+
+#### `LPUSH <key> <value> [value ...]` / `RPUSH <key> <value> [value ...]`
+지정한 List 키의 왼쪽 끝(`LPUSH`) 또는 오른쪽 끝(`RPUSH`)에 하나 이상의 값을 차례대로 삽입하고, 삽입 후 리스트의 전체 길이를 정수(`:N`)로 반환합니다.
+
+```text
+RPUSH tasks job1 job2
+:2
+
+LPUSH tasks urgent
+:3
+```
+
+#### `LPOP <key>` / `RPOP <key>`
+지정한 List 키의 왼쪽 끝(`LPOP`) 또는 오른쪽 끝(`RPOP`)에서 원소를 하나 꺼내 `BulkString`으로 반환합니다. 키가 없거나 리스트가 비어 있으면 `$-1`(Null)을 반환하며, 마지막 원소가 꺼내지면 키 자체도 메모리에서 자동으로 제거됩니다.
+
+```text
+LPOP tasks
+$6
+urgent
+
+RPOP tasks
+$4
+job2
+```
+
+#### `LRANGE <key> <start> <stop>`
+지정한 List 키에서 `start` 인덱스부터 `stop` 인덱스까지(양 끝 포함)의 원소를 RESP 배열(`*N`)로 반환합니다. 음수 인덱스는 리스트 끝에서부터의 위치를 의미하므로 `0 -1`을 전달하면 전체 원소를 조회합니다.
+
+```text
+LRANGE tasks 0 -1
+*1
+$4
+job1
+```
+
+#### `LLEN <key>`
+지정한 List 키의 현재 길이를 정수(`:N`)로 반환합니다. 키가 존재하지 않으면 `:0`을 반환합니다.
+
+```text
+LLEN tasks
+:1
+```

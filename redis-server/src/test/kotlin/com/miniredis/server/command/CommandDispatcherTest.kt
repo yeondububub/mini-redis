@@ -165,6 +165,39 @@ class CommandDispatcherTest {
     }
 
     @Test
+    @DisplayName("LPUSH, RPUSH, LPOP, RPOP, LRANGE, LLEN 명령어로 List 데이터를 조작할 수 있다")
+    fun listCommands() {
+        assertEquals(
+            RespValue.Integer(2L),
+            dispatcher.dispatch(commandOf("RPUSH", "tasks", "t1", "t2"))
+        )
+        assertEquals(
+            RespValue.Integer(3L),
+            dispatcher.dispatch(commandOf("LPUSH", "tasks", "t0"))
+        )
+        assertEquals(
+            RespValue.Integer(3L),
+            dispatcher.dispatch(commandOf("LLEN", "tasks"))
+        )
+        assertEquals(
+            RespValue.Array(
+                RespValue.BulkString("t0"),
+                RespValue.BulkString("t1"),
+                RespValue.BulkString("t2")
+            ),
+            dispatcher.dispatch(commandOf("LRANGE", "tasks", "0", "-1"))
+        )
+        assertEquals(
+            RespValue.BulkString("t0"),
+            dispatcher.dispatch(commandOf("LPOP", "tasks"))
+        )
+        assertEquals(
+            RespValue.BulkString("t2"),
+            dispatcher.dispatch(commandOf("RPOP", "tasks"))
+        )
+    }
+
+    @Test
     @DisplayName("지원하는 모든 명령어가 README.md에 문서화되어 있는지 검증한다")
     fun allSupportedCommandsAreDocumentedInReadme() {
         val readmeFile = listOf(File("../README.md"), File("README.md"))

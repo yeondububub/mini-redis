@@ -102,3 +102,20 @@ Redis 클라이언트(`redis-cli`, Spring Lettuce)와 서버가 주고받는 텍
   * `StringVal`이 저장된 키에 `hset`이나 `hget`을 호출하거나, `HashVal`이 저장된 키에 `get`이나 `incrBy`를 호출하면 저장소가 `RedisWrongTypeException`을 던지고, `CommandDispatcher.dispatch()`가 이를 잡아 Redis 표준 에러인 `-WRONGTYPE Operation against a key holding the wrong kind of value`로 응답합니다.
 * **빈 컬렉션 자동 정리**
   * `HDEL`로 해시 내부의 마지막 필드가 삭제되어 `fields.isEmpty()`가 되면, 빈 해시 객체를 남겨두지 않고 `store`와 `expires`에서 키 자체를 즉시 제거해 메모리 누수를 막았습니다.
+
+---
+
+## 7. `ArrayDeque` 기반 `List` 자료구조와 음수 인덱스 범위 조회 (Phase 7-2)
+
+### 무엇을 구현했는가
+메시지 큐, 스택, 최근 이력 목록 등에 사용하는 양방향 `List` 자료구조와 `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LRANGE`, `LLEN` 명령어를 구현했습니다.
+
+### 어떻게 구현했는가
+* **단일 키 공간 확장 (`RedisValue.ListVal`)**
+  * Step 7-1에서 설계한 `sealed interface RedisValue`에 `ListVal(val items: ArrayDeque<String>)` 하위 타입 하나만 추가했습니다.
+  * 기존 `DEL`, `EXISTS`, `EXPIRE`, `TTL`, `activeExpireCycle`, `WRONGTYPE` 에러 처리가 추가 수정 없이 `List` 키에도 자동으로 적용됩니다.
+* **`LinkedList` 대신 `kotlin.collections.ArrayDeque` 선택**
+  * `ArrayDeque`는 양쪽 끝 삽입(`addFirst`, `addLast`)과 삭제(`removeFirstOrNull`, `removeLastOrNull`)를 분할 상환 O(1)에 처리하면서도 내부가 원형 배열(Circular Array)이므로 `LRANGE`의 인덱스 조회(`items[i]`)까지 O(1)로 수행합니다.
+* **Redis 표준 음수 인덱스 정규화 (`lrange`)**
+  * 음수 인덱스가 들어오면 `size + index`로 변환한 뒤 `0`과 `size - 1` 범위로 보정하여, `LRANGE key 0 -1`(전체 조회)이나 `LRANGE key -2 -1`(뒤에서 2개 조회)이 실제 Redis와 동일하게 동작합니다.
+  * `LPOP`과 `RPOP`으로 마지막 원소가 빠져나가 `items.isEmpty()`가 되면 `store`와 `expires`에서 키를 자동 삭제합니다.

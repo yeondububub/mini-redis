@@ -148,5 +148,24 @@ class RedisDatabaseTest {
             database.get("hashKey")
         }
     }
+
+    @Test
+    @DisplayName("List 자료구조의 양방향 삽입, 추출, 음수 인덱스 범위 조회 및 빈 리스트 자동 삭제가 동작한다")
+    fun listOperationsAndNegativeRange() {
+        assertEquals(2L, database.rpush("queue", listOf("job1", "job2")))
+        assertEquals(4L, database.lpush("queue", listOf("job0", "urgent")))
+        assertEquals(4L, database.llen("queue"))
+
+        assertEquals(listOf("urgent", "job0", "job1", "job2"), database.lrange("queue", 0, -1))
+        assertEquals(listOf("job1", "job2"), database.lrange("queue", -2, -1))
+        assertEquals(emptyList(), database.lrange("queue", 10, 20))
+
+        assertEquals("urgent", database.lpop("queue"))
+        assertEquals("job2", database.rpop("queue"))
+        assertEquals("job0", database.lpop("queue"))
+        assertEquals("job1", database.rpop("queue"))
+        assertNull(database.lpop("queue"))
+        assertEquals(0L, database.exists(listOf("queue")))
+    }
 }
 

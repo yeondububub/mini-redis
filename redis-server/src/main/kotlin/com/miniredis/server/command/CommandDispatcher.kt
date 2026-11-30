@@ -45,6 +45,12 @@ class CommandDispatcher(
                 "HGET" -> handleHGet(args)
                 "HGETALL" -> handleHGetAll(args)
                 "HDEL" -> handleHDel(args)
+                "LPUSH" -> handleListPush(command, args, toLeft = true)
+                "RPUSH" -> handleListPush(command, args, toLeft = false)
+                "LPOP" -> handleListPop(command, args, fromLeft = true)
+                "RPOP" -> handleListPop(command, args, fromLeft = false)
+                "LRANGE" -> handleLRange(args)
+                "LLEN" -> handleLLen(args)
                 "DBSIZE" -> RespValue.Integer(database.size().toLong())
                 "FLUSHDB", "FLUSHALL" -> {
                     database.clear()
@@ -231,6 +237,45 @@ class CommandDispatcher(
         return RespValue.Integer(deletedCount)
     }
 
+    private fun handleListPush(command: String, args: List<String>, toLeft: Boolean): RespValue {
+        if (args.size < 2) {
+            return RespValue.Error("ERR wrong number of arguments for '${command.lowercase()}' command")
+        }
+        val size = if (toLeft) {
+            database.lpush(args[0], args.drop(1))
+        } else {
+            database.rpush(args[0], args.drop(1))
+        }
+        return RespValue.Integer(size)
+    }
+
+    private fun handleListPop(command: String, args: List<String>, fromLeft: Boolean): RespValue {
+        if (args.size != 1) {
+            return RespValue.Error("ERR wrong number of arguments for '${command.lowercase()}' command")
+        }
+        val value = if (fromLeft) database.lpop(args[0]) else database.rpop(args[0])
+        return RespValue.BulkString(value)
+    }
+
+    private fun handleLRange(args: List<String>): RespValue {
+        if (args.size != 3) {
+            return RespValue.Error("ERR wrong number of arguments for 'lrange' command")
+        }
+        val start = args[1].toIntOrNull()
+            ?: return RespValue.Error("ERR value is not an integer or out of range")
+        val stop = args[2].toIntOrNull()
+            ?: return RespValue.Error("ERR value is not an integer or out of range")
+        val items = database.lrange(args[0], start, stop)
+        return RespValue.Array(items.map { RespValue.BulkString(it) })
+    }
+
+    private fun handleLLen(args: List<String>): RespValue {
+        if (args.size != 1) {
+            return RespValue.Error("ERR wrong number of arguments for 'llen' command")
+        }
+        return RespValue.Integer(database.llen(args[0]))
+    }
+
     companion object {
         val SUPPORTED_COMMANDS = setOf(
             "PING", "ECHO", "DBSIZE", "FLUSHDB", "FLUSHALL",
@@ -238,7 +283,8 @@ class CommandDispatcher(
             "SET", "SETEX", "PSETEX", "GET", "DEL", "EXISTS",
             "INCR", "DECR", "INCRBY", "DECRBY",
             "EXPIRE", "PEXPIRE", "TTL", "PTTL", "PERSIST",
-            "HSET", "HGET", "HGETALL", "HDEL"
+            "HSET", "HGET", "HGETALL", "HDEL",
+            "LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE", "LLEN"
         )
     }
 }

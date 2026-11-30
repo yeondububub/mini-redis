@@ -14,6 +14,7 @@ class RedisDatabase(
     private sealed interface RedisValue {
         data class StringVal(val value: String) : RedisValue
         data class HashVal(val fields: LinkedHashMap<String, String> = LinkedHashMap()) : RedisValue
+        data class ListVal(val items: ArrayDeque<String> = ArrayDeque()) : RedisValue
     }
 
     private val store = HashMap<String, RedisValue>()
@@ -150,6 +151,98 @@ class RedisDatabase(
             expires.remove(key)
         }
         return deletedCount
+    }
+
+    /**
+     * List 자료구조의 왼쪽(머리)에 값들을 순서대로 삽입하고 전체 리스트 길이를 반환합니다.
+     */
+    fun lpush(key: String, values: List<String>): Long {
+        purgeIfExpired(key)
+        val list = when (val entry = store[key]) {
+            null -> RedisValue.ListVal().also { store[key] = it }
+            is RedisValue.ListVal -> entry
+            else -> throw RedisWrongTypeException()
+        }
+        for (value in values) {
+            list.items.addFirst(value)
+        }
+        return list.items.size.toLong()
+    }
+
+    /**
+     * List 자료구조의 오른쪽(꼬리)에 값들을 순서대로 삽입하고 전체 리스트 길이를 반환합니다.
+     */
+    fun rpush(key: String, values: List<String>): Long {
+        purgeIfExpired(key)
+        val list = when (val entry = store[key]) {
+            null -> RedisValue.ListVal().also { store[key] = it }
+            is RedisValue.ListVal -> entry
+            else -> throw RedisWrongTypeException()
+        }
+        for (value in values) {
+            list.items.addLast(value)
+        }
+        return list.items.size.toLong()
+    }
+
+    /**
+     * List 자료구조의 왼쪽(머리)에서 원소를 하나 꺼내 반환합니다.
+     * 리스트가 비게 되면 키 자체도 함께 삭제합니다.
+     */
+    fun lpop(key: String): String? = popList(key, fromLeft = true)
+
+    /**
+     * List 자료구조의 오른쪽(꼬리)에서 원소를 하나 꺼내 반환합니다.
+     * 리스트가 비게 되면 키 자체도 함께 삭제합니다.
+     */
+    fun rpop(key: String): String? = popList(key, fromLeft = false)
+
+    private fun popList(key: String, fromLeft: Boolean): String? {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return null
+        if (entry !is RedisValue.ListVal) throw RedisWrongTypeException()
+
+        val popped = if (fromLeft) entry.items.removeFirstOrNull() else entry.items.removeLastOrNull()
+        if (entry.items.isEmpty()) {
+            store.remove(key)
+            expires.remove(key)
+        }
+        return popped
+    }
+
+    /**
+     * List 자료구조의 [start]부터 [stop]까지(양 끝 포함)의 원소들을 반환합니다.
+     * 음수 인덱스는 끝에서부터의 위치(-1은 마지막 원소)로 변환합니다.
+     */
+    fun lrange(key: String, start: Int, stop: Int): List<String> {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return emptyList()
+        if (entry !is RedisValue.ListVal) throw RedisWrongTypeException()
+
+        val size = entry.items.size
+        if (size == 0) return emptyList()
+
+        val normalizedStart = (if (start < 0) size + start else start).coerceAtLeast(0)
+        val normalizedStop = (if (stop < 0) size + stop else stop).coerceAtMost(size - 1)
+        if (normalizedStart > normalizedStop || normalizedStart >= size) {
+            return emptyList()
+        }
+
+        val result = ArrayList<String>(normalizedStop - normalizedStart + 1)
+        for (i in normalizedStart..normalizedStop) {
+            result.add(entry.items[i])
+        }
+        return result
+    }
+
+    /**
+     * List 자료구조의 길이를 반환합니다. 키가 존재하지 않으면 0을 반환합니다.
+     */
+    fun llen(key: String): Long {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return 0L
+        if (entry !is RedisValue.ListVal) throw RedisWrongTypeException()
+        return entry.items.size.toLong()
     }
 
     /**
