@@ -81,6 +81,34 @@ class SpringRedisIntegrationTest {
         assertNull(redisCacheService.get(key))
     }
 
+    @Test
+    @DisplayName("StringRedisTemplate의 opsForHash로 객체 필드를 저장, 조회, 삭제할 수 있다")
+    fun hashOperationsWithStringRedisTemplate() {
+        val key = "spring:user:profile:1"
+        redisCacheService.delete(key)
+
+        redisCacheService.hset(key, "name", "마이")
+        redisCacheService.hset(key, "role", "ADMIN")
+
+        assertEquals("마이", redisCacheService.hget(key, "name"))
+        assertEquals(mapOf("name" to "마이", "role" to "ADMIN"), redisCacheService.hgetAll(key))
+        assertEquals(1L, redisCacheService.hdel(key, "role"))
+        assertNull(redisCacheService.hget(key, "role"))
+    }
+
+    @Test
+    @DisplayName("StringRedisTemplate의 opsForList로 큐 삽입, 범위 조회, 추출이 정상 동작한다")
+    fun listOperationsWithStringRedisTemplate() {
+        val key = "spring:task:queue"
+        redisCacheService.delete(key)
+
+        assertEquals(2L, redisCacheService.rpush(key, "task1", "task2"))
+        assertEquals(3L, redisCacheService.lpush(key, "urgent"))
+        assertEquals(listOf("urgent", "task1", "task2"), redisCacheService.lrange(key, 0, -1))
+        assertEquals("urgent", redisCacheService.lpop(key))
+        assertEquals("task2", redisCacheService.rpop(key))
+    }
+
     companion object {
         private val miniRedisServer = MiniRedisServer(port = 0)
         private var serverThread: Thread? = null

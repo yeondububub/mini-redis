@@ -10,7 +10,7 @@ Kotlin과 Java NIO `Selector` 기반의 싱글 스레드 이벤트 루프로 직
 
 ## 서버 실행 및 접속 방법
 
-1. `redis-server` 모듈의 `com.miniredis.server.MainKt`를 실행하면 `6379` 포트로 서버가 기동됩니다.
+1. `redis-server` 모듈의 `com.miniredis.server.MainKt`를 실행하면 `6379` 포트로 서버가 기동됩니다. 쓰기 명령어는 `appendonly.aof` 파일에 자동 기록되며 재시작 시 이전 데이터가 복구됩니다.
 2. 터미널에서 `nc` 또는 `redis-cli`로 접속해 명령어를 전송할 수 있습니다:
 
 ```bash

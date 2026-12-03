@@ -1,7 +1,12 @@
 package com.miniredis.server
 
+import com.miniredis.server.persistence.AofManager
+import java.io.File
+
 fun main() {
-    val server = MiniRedisServer()
+    val server = MiniRedisServer(
+        aofManager = AofManager(File("appendonly.aof"))
+    )
 
     Runtime.getRuntime().addShutdownHook(
         Thread {

@@ -119,3 +119,19 @@ Redis 클라이언트(`redis-cli`, Spring Lettuce)와 서버가 주고받는 텍
 * **Redis 표준 음수 인덱스 정규화 (`lrange`)**
   * 음수 인덱스가 들어오면 `size + index`로 변환한 뒤 `0`과 `size - 1` 범위로 보정하여, `LRANGE key 0 -1`(전체 조회)이나 `LRANGE key -2 -1`(뒤에서 2개 조회)이 실제 Redis와 동일하게 동작합니다.
   * `LPOP`과 `RPOP`으로 마지막 원소가 빠져나가 `items.isEmpty()`가 되면 `store`와 `expires`에서 키를 자동 삭제합니다.
+
+---
+
+## 8. AOF(Append Only File) 영속성과 재시작 복구 (Phase 7-3)
+
+### 무엇을 구현했는가
+인메모리 데이터베이스가 프로세스 종료 시 데이터를 잃어버리는 한계를 보완하기 위해, 변경 명령어를 디스크 파일(`appendonly.aof`)에 순차 기록하고 서버 재시작 시 메모리를 자동 복구하는 **AOF 영속성**을 구현했습니다.
+
+### 어떻게 구현했는가
+* **RESP 원문 재사용 (`AofManager.kt`)**
+  * 별도의 직렬화 포맷을 새로 만들지 않고 이미 구현한 `RespEncoder`와 `RespDecoder`를 그대로 재사용했습니다.
+  * 쓰기 명령어(`SET`, `DEL`, `INCR`, `HSET`, `LPUSH` 등)가 에러 없이 성공했을 때만 `FileOutputStream(aofFile, true)` append 모드로 RESP 바이트를 파일 끝에 추가하고 `flush()`합니다.
+* **기동 시 명령어 재생 (`load`)**
+  * `MiniRedisServer.start()`가 이벤트 루프에 진입하기 직전 `aofManager.load(commandDispatcher)`를 호출합니다.
+  * AOF 파일의 바이트 스트림을 `RespDecoder.decode()`로 끝까지 읽으면서 `CommandDispatcher.dispatch()`에 순서대로 흘려보내 메모리 상태를 재시작 이전과 동일하게 복원합니다.
+  * 복구 중에는 `aofManager.append()`가 호출되지 않으므로 파일이 중복으로 불어나지 않습니다.

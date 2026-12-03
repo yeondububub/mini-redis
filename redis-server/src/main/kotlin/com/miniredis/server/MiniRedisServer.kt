@@ -1,8 +1,10 @@
 package com.miniredis.server
 
 import com.miniredis.server.command.CommandDispatcher
+import com.miniredis.server.persistence.AofManager
 import com.miniredis.server.protocol.RespDecoder
 import com.miniredis.server.protocol.RespEncoder
+import com.miniredis.server.protocol.RespValue
 import com.miniredis.server.storage.RedisDatabase
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -22,7 +24,8 @@ import java.nio.channels.SocketChannel
 class MiniRedisServer(
     val port: Int = DEFAULT_PORT,
     private val database: RedisDatabase = RedisDatabase(),
-    private val commandDispatcher: CommandDispatcher = CommandDispatcher(database)
+    private val commandDispatcher: CommandDispatcher = CommandDispatcher(database),
+    private val aofManager: AofManager? = null
 ) {
     @Volatile
     var isRunning: Boolean = false
@@ -37,6 +40,11 @@ class MiniRedisServer(
 
     fun start() {
         check(!isRunning) { "Mini Redis 서버가 이미 실행 중입니다." }
+
+        aofManager?.let { aof ->
+            val replayedCount = aof.load(commandDispatcher)
+            println("[MiniRedis] AOF 파일에서 ${replayedCount}개의 명령어를 복구했습니다.")
+        }
 
         val channel = ServerSocketChannel.open().apply {
             configureBlocking(false)
@@ -150,6 +158,9 @@ class MiniRedisServer(
             }
 
             val response = commandDispatcher.dispatch(request)
+            if (aofManager != null && response !is RespValue.Error && aofManager.isWriteCommand(request)) {
+                aofManager.append(request)
+            }
             val responseBytes = RespEncoder.encodeToBytes(response)
             writeAll(clientChannel, ByteBuffer.wrap(responseBytes))
         }
@@ -183,6 +194,7 @@ class MiniRedisServer(
         }
         runCatching { selector?.close() }
         runCatching { serverChannel?.close() }
+        aofManager?.close()
         selector = null
         serverChannel = null
         println("[MiniRedis] 서버가 종료되었습니다.")

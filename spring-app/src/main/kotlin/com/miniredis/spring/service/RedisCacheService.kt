@@ -51,5 +51,33 @@ class RedisCacheService(
         } else {
             redisTemplate.opsForValue().decrement(key, delta)
         }
+
+    fun hset(key: String, field: String, value: String) {
+        redisTemplate.opsForHash<String, String>().put(key, field, value)
+    }
+
+    fun hget(key: String, field: String): String? =
+        redisTemplate.opsForHash<String, String>().get(key, field)
+
+    fun hgetAll(key: String): Map<String, String> =
+        redisTemplate.opsForHash<String, String>().entries(key)
+
+    fun hdel(key: String, vararg fields: String): Long =
+        redisTemplate.opsForHash<String, String>().delete(key, *fields)
+
+    fun rpush(key: String, vararg values: String): Long? =
+        redisTemplate.opsForList().rightPushAll(key, *values)
+
+    fun lpush(key: String, vararg values: String): Long? =
+        redisTemplate.opsForList().leftPushAll(key, *values)
+
+    fun lpop(key: String): String? =
+        redisTemplate.opsForList().leftPop(key)
+
+    fun rpop(key: String): String? =
+        redisTemplate.opsForList().rightPop(key)
+
+    fun lrange(key: String, start: Long, end: Long): List<String> =
+        redisTemplate.opsForList().range(key, start, end).orEmpty()
 }
 
