@@ -198,6 +198,35 @@ class CommandDispatcherTest {
     }
 
     @Test
+    @DisplayName("SET의 NX, XX 옵션과 EX/PX 조합 및 SETNX 명령어가 정상 동작한다")
+    fun setNxXxOptionsAndSetNxCommand() {
+        // 옵션 순서: PX 뒤에 NX (Spring Lettuce setIfAbsent 방식)
+        assertEquals(
+            RespValue.OK,
+            dispatcher.dispatch(commandOf("SET", "lock:1", "worker-a", "PX", "2000", "NX"))
+        )
+        assertEquals(
+            RespValue.NULL,
+            dispatcher.dispatch(commandOf("SET", "lock:1", "worker-b", "NX", "PX", "2000"))
+        )
+        assertEquals(
+            RespValue.OK,
+            dispatcher.dispatch(commandOf("SET", "lock:1", "worker-a-renewed", "EX", "10", "XX"))
+        )
+        assertEquals(RespValue.BulkString("worker-a-renewed"), dispatcher.dispatch(commandOf("GET", "lock:1")))
+
+        // NX와 XX를 동시에 주면 문법 에러
+        assertEquals(
+            RespValue.Error("ERR syntax error"),
+            dispatcher.dispatch(commandOf("SET", "lock:2", "v", "NX", "XX"))
+        )
+
+        // SETNX 명령어
+        assertEquals(RespValue.Integer(1L), dispatcher.dispatch(commandOf("SETNX", "once:key", "first")))
+        assertEquals(RespValue.Integer(0L), dispatcher.dispatch(commandOf("SETNX", "once:key", "second")))
+    }
+
+    @Test
     @DisplayName("지원하는 모든 명령어가 README.md에 문서화되어 있는지 검증한다")
     fun allSupportedCommandsAreDocumentedInReadme() {
         val readmeFile = listOf(File("../README.md"), File("README.md"))

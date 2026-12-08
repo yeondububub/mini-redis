@@ -3,6 +3,7 @@ package com.miniredis.server.command
 import com.miniredis.server.protocol.RespValue
 import com.miniredis.server.storage.RedisDatabase
 import com.miniredis.server.storage.RedisWrongTypeException
+import com.miniredis.server.storage.SetCondition
 
 /**
  * 클라이언트가 보낸 RESP 명령어 요청을 해석하고 실행하여 응답([RespValue])을 반환하는 디스패처.
@@ -27,6 +28,7 @@ class CommandDispatcher(
                 "PING" -> handlePing(args)
                 "ECHO" -> handleEcho(args)
                 "SET" -> handleSet(args)
+                "SETNX" -> handleSetNx(args)
                 "SETEX" -> handleSetEx(command, args, isMillis = false)
                 "PSETEX" -> handleSetEx(command, args, isMillis = true)
                 "GET" -> handleGet(args)
@@ -81,28 +83,57 @@ class CommandDispatcher(
     }
 
     private fun handleSet(args: List<String>): RespValue {
-        return when (args.size) {
-            2 -> {
-                database.set(args[0], args[1])
-                RespValue.OK
-            }
-            4 -> {
-                val option = args[2].uppercase()
-                val rawTtl = args[3].toLongOrNull()
-                    ?: return RespValue.Error("ERR value is not an integer or out of range")
-                if (rawTtl <= 0L) {
-                    return RespValue.Error("ERR invalid expire time in 'set' command")
-                }
-                val ttlMillis = when (option) {
-                    "EX" -> rawTtl * 1000L
-                    "PX" -> rawTtl
-                    else -> return RespValue.Error("ERR syntax error")
-                }
-                database.set(args[0], args[1], ttlMillis = ttlMillis)
-                RespValue.OK
-            }
-            else -> RespValue.Error("ERR wrong number of arguments for 'set' command")
+        if (args.size < 2) {
+            return RespValue.Error("ERR wrong number of arguments for 'set' command")
         }
+
+        var ttlMillis: Long? = null
+        var condition: SetCondition? = null
+        var index = 2
+
+        while (index < args.size) {
+            when (val option = args[index].uppercase()) {
+                "EX", "PX" -> {
+                    if (ttlMillis != null || index + 1 >= args.size) {
+                        return RespValue.Error("ERR syntax error")
+                    }
+                    val rawTtl = args[index + 1].toLongOrNull()
+                        ?: return RespValue.Error("ERR value is not an integer or out of range")
+                    if (rawTtl <= 0L) {
+                        return RespValue.Error("ERR invalid expire time in 'set' command")
+                    }
+                    ttlMillis = if (option == "EX") rawTtl * 1000L else rawTtl
+                    index += 2
+                }
+                "NX" -> {
+                    if (condition != null) return RespValue.Error("ERR syntax error")
+                    condition = SetCondition.ONLY_IF_ABSENT
+                    index += 1
+                }
+                "XX" -> {
+                    if (condition != null) return RespValue.Error("ERR syntax error")
+                    condition = SetCondition.ONLY_IF_EXISTS
+                    index += 1
+                }
+                else -> return RespValue.Error("ERR syntax error")
+            }
+        }
+
+        val written = database.set(
+            key = args[0],
+            value = args[1],
+            ttlMillis = ttlMillis,
+            condition = condition ?: SetCondition.ALWAYS
+        )
+        return if (written) RespValue.OK else RespValue.NULL
+    }
+
+    private fun handleSetNx(args: List<String>): RespValue {
+        if (args.size != 2) {
+            return RespValue.Error("ERR wrong number of arguments for 'setnx' command")
+        }
+        val written = database.set(args[0], args[1], condition = SetCondition.ONLY_IF_ABSENT)
+        return RespValue.Integer(if (written) 1L else 0L)
     }
 
     private fun handleSetEx(command: String, args: List<String>, isMillis: Boolean): RespValue {
@@ -280,7 +311,7 @@ class CommandDispatcher(
         val SUPPORTED_COMMANDS = setOf(
             "PING", "ECHO", "DBSIZE", "FLUSHDB", "FLUSHALL",
             "HELLO", "CLIENT", "SELECT", "INFO", "COMMAND",
-            "SET", "SETEX", "PSETEX", "GET", "DEL", "EXISTS",
+            "SET", "SETNX", "SETEX", "PSETEX", "GET", "DEL", "EXISTS",
             "INCR", "DECR", "INCRBY", "DECRBY",
             "EXPIRE", "PEXPIRE", "TTL", "PTTL", "PERSIST",
             "HSET", "HGET", "HGETALL", "HDEL",

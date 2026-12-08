@@ -2,6 +2,7 @@ package com.miniredis.spring
 
 import com.miniredis.server.MiniRedisServer
 import com.miniredis.spring.service.RedisCacheService
+import com.miniredis.spring.service.RedisLockService
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.DisplayName
@@ -10,6 +11,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +25,9 @@ class SpringRedisIntegrationTest {
 
     @Autowired
     private lateinit var redisCacheService: RedisCacheService
+
+    @Autowired
+    private lateinit var redisLockService: RedisLockService
 
     @Test
     @DisplayName("스프링 부트가 직접 만든 MiniRedisServer에 연결되어 PING-PONG을 주고받는다")
@@ -107,6 +113,45 @@ class SpringRedisIntegrationTest {
         assertEquals(listOf("urgent", "task1", "task2"), redisCacheService.lrange(key, 0, -1))
         assertEquals("urgent", redisCacheService.lpop(key))
         assertEquals("task2", redisCacheService.rpop(key))
+    }
+
+    @Test
+    @DisplayName("StringRedisTemplate의 setIfAbsent(SET NX PX)로 5개 스레드가 동시 경합해도 단 1개만 분산 락을 획득한다")
+    fun distributedLockContentionWithSpring() {
+        val lockKey = "lock:coupon:100"
+        redisCacheService.delete(lockKey)
+
+        val workerCount = 5
+        val startGate = CountDownLatch(1)
+        val doneLatch = CountDownLatch(workerCount)
+        val acquiredCount = AtomicInteger(0)
+        var winnerId: String? = null
+
+        val workers = (1..workerCount).map { idx ->
+            thread(start = true) {
+                val ownerId = "worker-$idx"
+                startGate.await()
+                if (redisLockService.tryLock(lockKey, ownerId, Duration.ofSeconds(5))) {
+                    acquiredCount.incrementAndGet()
+                    winnerId = ownerId
+                }
+                doneLatch.countDown()
+            }
+        }
+
+        startGate.countDown()
+        doneLatch.await()
+        workers.forEach { it.join() }
+
+        assertEquals(1, acquiredCount.get())
+        val owner = requireNotNull(winnerId)
+
+        // 다른 소유자는 락을 해제할 수 없고, 락 획득자 본인만 해제 가능
+        assertFalse(redisLockService.unlock(lockKey, "intruder"))
+        assertTrue(redisLockService.unlock(lockKey, owner))
+
+        // 해제 후에는 새 요청이 다시 락을 획득할 수 있음
+        assertTrue(redisLockService.tryLock(lockKey, "next-worker", Duration.ofSeconds(5)))
     }
 
     companion object {

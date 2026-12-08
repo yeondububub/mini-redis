@@ -3,6 +3,12 @@ package com.miniredis.server.storage
 class RedisWrongTypeException :
     RuntimeException("WRONGTYPE Operation against a key holding the wrong kind of value")
 
+enum class SetCondition {
+    ALWAYS,
+    ONLY_IF_ABSENT,
+    ONLY_IF_EXISTS
+}
+
 /**
  * Key-Value 데이터를 메모리에서 관리하는 핵심 저장소.
  * 싱글 스레드 이벤트 루프에서 순차적으로 호출되므로 별도의 락이나 ConcurrentHashMap 없이
@@ -23,13 +29,27 @@ class RedisDatabase(
     /**
      * 지정한 키에 문자열 값을 저장합니다. 이미 존재하는 키라면 타입에 관계없이 덮어씁니다.
      * [ttlMillis]가 지정되면 만료 시간을 설정하고, 지정되지 않으면 기존 만료 설정을 해제합니다.
+     * [condition] 조건을 만족해 실제로 저장이 수행되면 true, 조건 불충족으로 건너뛰면 false를 반환합니다.
      */
-    fun set(key: String, value: String, ttlMillis: Long? = null) {
+    fun set(
+        key: String,
+        value: String,
+        ttlMillis: Long? = null,
+        condition: SetCondition = SetCondition.ALWAYS
+    ): Boolean {
+        purgeIfExpired(key)
+
+        when (condition) {
+            SetCondition.ONLY_IF_ABSENT -> if (store.containsKey(key)) return false
+            SetCondition.ONLY_IF_EXISTS -> if (!store.containsKey(key)) return false
+            SetCondition.ALWAYS -> Unit
+        }
+
         if (ttlMillis != null) {
             if (ttlMillis <= 0L) {
                 store.remove(key)
                 expires.remove(key)
-                return
+                return true
             }
             store[key] = RedisValue.StringVal(value)
             expires[key] = clock() + ttlMillis
@@ -37,6 +57,7 @@ class RedisDatabase(
             store[key] = RedisValue.StringVal(value)
             expires.remove(key)
         }
+        return true
     }
 
     /**

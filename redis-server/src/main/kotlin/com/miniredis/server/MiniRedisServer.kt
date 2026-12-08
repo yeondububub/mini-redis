@@ -158,7 +158,7 @@ class MiniRedisServer(
             }
 
             val response = commandDispatcher.dispatch(request)
-            if (aofManager != null && response !is RespValue.Error && aofManager.isWriteCommand(request)) {
+            if (aofManager != null && response !is RespValue.Error && response != RespValue.NULL && aofManager.isWriteCommand(request)) {
                 aofManager.append(request)
             }
             val responseBytes = RespEncoder.encodeToBytes(response)

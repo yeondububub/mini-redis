@@ -56,7 +56,7 @@ class AofManager(
 
     companion object {
         private val WRITE_COMMANDS = setOf(
-            "SET", "SETEX", "PSETEX", "DEL",
+            "SET", "SETNX", "SETEX", "PSETEX", "DEL",
             "INCR", "DECR", "INCRBY", "DECRBY",
             "EXPIRE", "PEXPIRE", "PERSIST",
             "HSET", "HDEL",

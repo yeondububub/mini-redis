@@ -167,5 +167,23 @@ class RedisDatabaseTest {
         assertNull(database.lpop("queue"))
         assertEquals(0L, database.exists(listOf("queue")))
     }
+
+    @Test
+    @DisplayName("SET 조건부 옵션(NX, XX)은 키 존재 여부와 만료 상태에 따라 저장을 허용하거나 거절한다")
+    fun conditionalSetNxAndXx() {
+        assertTrue(database.set("lock:order", "owner-1", ttlMillis = 1_000L, condition = SetCondition.ONLY_IF_ABSENT))
+        assertFalse(database.set("lock:order", "owner-2", ttlMillis = 1_000L, condition = SetCondition.ONLY_IF_ABSENT))
+        assertEquals("owner-1", database.get("lock:order"))
+
+        // 만료 시점이 지나면 키가 없는 것으로 간주되어 NX가 다시 성공해야 함
+        currentTimeMillis += 1_000L
+        assertTrue(database.set("lock:order", "owner-2", ttlMillis = 5_000L, condition = SetCondition.ONLY_IF_ABSENT))
+        assertEquals("owner-2", database.get("lock:order"))
+
+        // XX는 키가 존재할 때만 덮어쓰고, 없는 키에는 실패함
+        assertTrue(database.set("lock:order", "owner-3", condition = SetCondition.ONLY_IF_EXISTS))
+        assertEquals("owner-3", database.get("lock:order"))
+        assertFalse(database.set("lock:missing", "owner-3", condition = SetCondition.ONLY_IF_EXISTS))
+    }
 }
 

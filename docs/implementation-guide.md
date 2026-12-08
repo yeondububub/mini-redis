@@ -135,3 +135,18 @@ Redis 클라이언트(`redis-cli`, Spring Lettuce)와 서버가 주고받는 텍
   * `MiniRedisServer.start()`가 이벤트 루프에 진입하기 직전 `aofManager.load(commandDispatcher)`를 호출합니다.
   * AOF 파일의 바이트 스트림을 `RespDecoder.decode()`로 끝까지 읽으면서 `CommandDispatcher.dispatch()`에 순서대로 흘려보내 메모리 상태를 재시작 이전과 동일하게 복원합니다.
   * 복구 중에는 `aofManager.append()`가 호출되지 않으므로 파일이 중복으로 불어나지 않습니다.
+
+---
+
+## 9. `SET NX/XX` 조건부 저장과 스프링 분산 락 연동 (Phase 8-1)
+
+### 무엇을 구현했는가
+분산 환경에서 여러 스레드나 서버 인스턴스가 동시에 같은 자원에 접근하는 것을 막기 위해 `SET` 명령어의 조건부 저장 옵션(`NX`, `XX`)과 `SETNX` 명령어를 구현하고, Spring Boot의 `setIfAbsent` 기반 분산 락 서비스(`RedisLockService`)를 연동했습니다.
+
+### 어떻게 구현했는가
+* **상호 배타적 조건 모델링 (`SetCondition`)**
+  * `nx: Boolean`과 `xx: Boolean` 두 개의 플래그를 쓰면 둘 다 `true`인 모순 상태가 컴파일될 수 있습니다. 이를 막기 위해 `ALWAYS`, `ONLY_IF_ABSENT`, `ONLY_IF_EXISTS` 세 가지만 허용하는 `enum class SetCondition`으로 모델링했습니다.
+* **만료 키 선제 정리 후 조건 검사**
+  * `RedisDatabase.set()` 시작 시점에 `purgeIfExpired(key)`를 먼저 호출합니다. 이전 락 소유자가 장애로 락을 해제하지 못했더라도 TTL이 지나면 `NX` 조건이 키가 없는 것으로 판단하고 새 요청에 락을 부여합니다.
+* **AOF 무효 쓰기 기록 차단**
+  * `SET ... NX`가 조건 불충족으로 `RespValue.NULL`을 반환한 경우에는 실제로 메모리 상태가 변하지 않았으므로 `MiniRedisServer`가 AOF 파일에 기록하지 않도록 걸러냈습니다.

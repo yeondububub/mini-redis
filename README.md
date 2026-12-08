@@ -79,18 +79,29 @@ Spring Boot의 Lettuce 클라이언트나 `redis-cli`가 초기 연결을 맺을
 
 ### 2. String 및 기본 Key 명령어
 
-#### `SET <key> <value> [EX <seconds> | PX <milliseconds>]`
-지정한 키에 문자열 값을 저장하고 `+OK`를 반환합니다. 이미 존재하는 키라면 기존 데이터 타입이나 기존 TTL 설정을 덮어씁니다. `EX` 옵션은 초 단위, `PX` 옵션은 밀리초 단위의 유효기간을 저장과 동시에 설정합니다.
+#### `SET <key> <value> [EX <seconds> | PX <milliseconds>] [NX | XX]`
+지정한 키에 문자열 값을 저장하고 `+OK`를 반환합니다. `EX`는 초 단위, `PX`는 밀리초 단위의 유효기간을 설정합니다. `NX`는 키가 없을 때만 저장하고, `XX`는 키가 이미 있을 때만 덮어쓰며 조건이 맞지 않으면 `$-1`(Null)을 반환합니다.
 
 ```text
 SET user:name 마이
 +OK
 
-SET session:token abc123xyz EX 60
+SET lock:coupon worker-1 PX 5000 NX
 +OK
 
-SET temp:lock locked PX 500
-+OK
+SET lock:coupon worker-2 PX 5000 NX
+$-1
+```
+
+#### `SETNX <key> <value>`
+키가 존재하지 않을 때만 값을 저장합니다. 저장에 성공하면 `:1`, 이미 키가 존재하면 `:0`을 반환합니다.
+
+```text
+SETNX once:key first
+:1
+
+SETNX once:key second
+:0
 ```
 
 #### `SETEX <key> <seconds> <value>` / `PSETEX <key> <milliseconds> <value>`
