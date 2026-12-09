@@ -53,6 +53,12 @@ class CommandDispatcher(
                 "RPOP" -> handleListPop(command, args, fromLeft = false)
                 "LRANGE" -> handleLRange(args)
                 "LLEN" -> handleLLen(args)
+                "ZADD" -> handleZAdd(args)
+                "ZRANGE" -> handleZRange(command, args, reverse = false)
+                "ZREVRANGE" -> handleZRange(command, args, reverse = true)
+                "ZSCORE" -> handleZScore(args)
+                "ZRANK" -> handleZRank(args)
+                "ZREM" -> handleZRem(args)
                 "DBSIZE" -> RespValue.Integer(database.size().toLong())
                 "FLUSHDB", "FLUSHALL" -> {
                     database.clear()
@@ -307,6 +313,83 @@ class CommandDispatcher(
         return RespValue.Integer(database.llen(args[0]))
     }
 
+    private fun handleZAdd(args: List<String>): RespValue {
+        if (args.size < 3 || args.size % 2 == 0) {
+            return RespValue.Error("ERR wrong number of arguments for 'zadd' command")
+        }
+        val key = args[0]
+        val pairs = ArrayList<Pair<Double, String>>((args.size - 1) / 2)
+        var index = 1
+        while (index < args.size) {
+            val score = args[index].toDoubleOrNull()
+                ?.takeIf { !it.isNaN() }
+                ?: return RespValue.Error("ERR value is not a valid float")
+            pairs.add(score to args[index + 1])
+            index += 2
+        }
+        return RespValue.Integer(database.zadd(key, pairs))
+    }
+
+    private fun handleZRange(command: String, args: List<String>, reverse: Boolean): RespValue {
+        if (args.size != 3 && args.size != 4) {
+            return RespValue.Error("ERR wrong number of arguments for '${command.lowercase()}' command")
+        }
+        val start = args[1].toIntOrNull()
+            ?: return RespValue.Error("ERR value is not an integer or out of range")
+        val stop = args[2].toIntOrNull()
+            ?: return RespValue.Error("ERR value is not an integer or out of range")
+        val withScores = if (args.size == 4) {
+            if (!args[3].equals("WITHSCORES", ignoreCase = true)) {
+                return RespValue.Error("ERR syntax error")
+            }
+            true
+        } else {
+            false
+        }
+
+        val entries = database.zrange(args[0], start, stop, reverse = reverse)
+        if (!withScores) {
+            return RespValue.Array(entries.map { (member, _) -> RespValue.BulkString(member) })
+        }
+
+        val flattened = ArrayList<RespValue>(entries.size * 2)
+        for ((member, score) in entries) {
+            flattened.add(RespValue.BulkString(member))
+            flattened.add(RespValue.BulkString(formatScore(score)))
+        }
+        return RespValue.Array(flattened)
+    }
+
+    private fun handleZScore(args: List<String>): RespValue {
+        if (args.size != 2) {
+            return RespValue.Error("ERR wrong number of arguments for 'zscore' command")
+        }
+        val score = database.zscore(args[0], args[1])
+        return RespValue.BulkString(score?.let(::formatScore))
+    }
+
+    private fun handleZRank(args: List<String>): RespValue {
+        if (args.size != 2) {
+            return RespValue.Error("ERR wrong number of arguments for 'zrank' command")
+        }
+        val rank = database.zrank(args[0], args[1])
+        return rank?.let { RespValue.Integer(it) } ?: RespValue.NULL
+    }
+
+    private fun handleZRem(args: List<String>): RespValue {
+        if (args.size < 2) {
+            return RespValue.Error("ERR wrong number of arguments for 'zrem' command")
+        }
+        return RespValue.Integer(database.zrem(args[0], args.drop(1)))
+    }
+
+    private fun formatScore(score: Double): String =
+        if (score % 1.0 == 0.0 && score >= Long.MIN_VALUE.toDouble() && score <= Long.MAX_VALUE.toDouble()) {
+            score.toLong().toString()
+        } else {
+            score.toString()
+        }
+
     companion object {
         val SUPPORTED_COMMANDS = setOf(
             "PING", "ECHO", "DBSIZE", "FLUSHDB", "FLUSHALL",
@@ -315,7 +398,8 @@ class CommandDispatcher(
             "INCR", "DECR", "INCRBY", "DECRBY",
             "EXPIRE", "PEXPIRE", "TTL", "PTTL", "PERSIST",
             "HSET", "HGET", "HGETALL", "HDEL",
-            "LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE", "LLEN"
+            "LPUSH", "RPUSH", "LPOP", "RPOP", "LRANGE", "LLEN",
+            "ZADD", "ZRANGE", "ZREVRANGE", "ZSCORE", "ZRANK", "ZREM"
         )
     }
 }

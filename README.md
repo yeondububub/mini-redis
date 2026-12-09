@@ -312,3 +312,56 @@ job1
 LLEN tasks
 :1
 ```
+
+---
+
+### 7. Sorted Set 자료구조 명령어
+
+#### `ZADD <key> <score> <member> [score member ...]`
+지정한 Sorted Set 키에 하나 이상의 `score`와 `member` 쌍을 추가하거나 기존 멤버의 점수를 갱신합니다. 새로 추가된 멤버의 개수를 정수(`:N`)로 반환합니다. 점수가 같으면 멤버 이름의 사전순으로 정렬됩니다.
+
+```text
+ZADD leaderboard 100 kim 250 lee 180 park
+:3
+```
+
+#### `ZRANGE <key> <start> <stop> [WITHSCORES]` / `ZREVRANGE <key> <start> <stop> [WITHSCORES]`
+점수 오름차순(`ZRANGE`) 또는 내림차순(`ZREVRANGE`)으로 정렬된 구간을 RESP 배열(`*N`)로 반환합니다. 음수 인덱스(`0 -1`)를 지원하며, `WITHSCORES` 옵션을 붙이면 `[member1, score1, member2, score2, ...]` 형태로 점수를 함께 반환합니다.
+
+```text
+ZREVRANGE leaderboard 0 1 WITHSCORES
+*4
+$3
+lee
+$3
+250
+$4
+park
+$3
+180
+```
+
+#### `ZSCORE <key> <member>`
+지정한 멤버의 점수를 `BulkString`으로 반환합니다. 키나 멤버가 없으면 `$-1`(Null)을 반환합니다.
+
+```text
+ZSCORE leaderboard park
+$3
+180
+```
+
+#### `ZRANK <key> <member>`
+지정한 멤버의 점수 오름차순 순위(0부터 시작)를 정수(`:N`)로 반환합니다. 키나 멤버가 없으면 `$-1`(Null)을 반환합니다.
+
+```text
+ZRANK leaderboard park
+:1
+```
+
+#### `ZREM <key> <member> [member ...]`
+지정한 멤버들을 삭제하고 실제로 삭제된 개수를 정수(`:N`)로 반환합니다. 모든 멤버가 삭제되면 키 자체도 메모리에서 자동으로 제거됩니다.
+
+```text
+ZREM leaderboard kim
+:1
+```

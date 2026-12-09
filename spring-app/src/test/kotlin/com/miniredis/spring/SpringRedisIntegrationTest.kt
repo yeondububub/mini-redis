@@ -154,6 +154,26 @@ class SpringRedisIntegrationTest {
         assertTrue(redisLockService.tryLock(lockKey, "next-worker", Duration.ofSeconds(5)))
     }
 
+    @Test
+    @DisplayName("StringRedisTemplate의 opsForZSet으로 실시간 랭킹 보드를 등록하고 상위 순위를 조회할 수 있다")
+    fun leaderboardWithOpsForZSet() {
+        val key = "spring:game:leaderboard"
+        redisCacheService.delete(key)
+
+        assertTrue(redisCacheService.zadd(key, "player-a", 120.0))
+        assertTrue(redisCacheService.zadd(key, "player-b", 350.0))
+        assertTrue(redisCacheService.zadd(key, "player-c", 240.0))
+
+        assertEquals(listOf("player-b", "player-c"), redisCacheService.zrevrange(key, 0, 1))
+        assertEquals(
+            listOf("player-b" to 350.0, "player-c" to 240.0, "player-a" to 120.0),
+            redisCacheService.zrevrangeWithScores(key, 0, -1)
+        )
+        assertEquals(240.0, redisCacheService.zscore(key, "player-c"))
+        assertEquals(1L, redisCacheService.zrank(key, "player-c"))
+        assertEquals(1L, redisCacheService.zrem(key, "player-a"))
+    }
+
     companion object {
         private val miniRedisServer = MiniRedisServer(port = 0)
         private var serverThread: Thread? = null

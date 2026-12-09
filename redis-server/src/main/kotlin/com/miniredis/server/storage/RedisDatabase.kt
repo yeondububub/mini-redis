@@ -1,5 +1,7 @@
 package com.miniredis.server.storage
 
+import java.util.TreeSet
+
 class RedisWrongTypeException :
     RuntimeException("WRONGTYPE Operation against a key holding the wrong kind of value")
 
@@ -17,10 +19,21 @@ enum class SetCondition {
 class RedisDatabase(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
+    private data class ZSetEntry(val member: String, val score: Double) : Comparable<ZSetEntry> {
+        override fun compareTo(other: ZSetEntry): Int {
+            val scoreComparison = score.compareTo(other.score)
+            return if (scoreComparison != 0) scoreComparison else member.compareTo(other.member)
+        }
+    }
+
     private sealed interface RedisValue {
         data class StringVal(val value: String) : RedisValue
         data class HashVal(val fields: LinkedHashMap<String, String> = LinkedHashMap()) : RedisValue
         data class ListVal(val items: ArrayDeque<String> = ArrayDeque()) : RedisValue
+        data class ZSetVal(
+            val scores: HashMap<String, Double> = HashMap(),
+            val sorted: TreeSet<ZSetEntry> = TreeSet()
+        ) : RedisValue
     }
 
     private val store = HashMap<String, RedisValue>()
@@ -264,6 +277,106 @@ class RedisDatabase(
         val entry = store[key] ?: return 0L
         if (entry !is RedisValue.ListVal) throw RedisWrongTypeException()
         return entry.items.size.toLong()
+    }
+
+    /**
+     * Sorted Set에 하나 이상의 (score, member) 쌍을 추가하거나 기존 멤버의 점수를 갱신합니다.
+     * 새로 추가된 멤버의 개수를 반환합니다.
+     */
+    fun zadd(key: String, memberScores: List<Pair<Double, String>>): Long {
+        purgeIfExpired(key)
+        val zset = when (val entry = store[key]) {
+            null -> RedisValue.ZSetVal().also { store[key] = it }
+            is RedisValue.ZSetVal -> entry
+            else -> throw RedisWrongTypeException()
+        }
+
+        var addedCount = 0L
+        for ((score, member) in memberScores) {
+            val oldScore = zset.scores.put(member, score)
+            if (oldScore == null) {
+                addedCount++
+            } else {
+                zset.sorted.remove(ZSetEntry(member, oldScore))
+            }
+            zset.sorted.add(ZSetEntry(member, score))
+        }
+        return addedCount
+    }
+
+    /**
+     * Sorted Set에서 지정한 멤버의 점수를 조회합니다. 키나 멤버가 없으면 null을 반환합니다.
+     */
+    fun zscore(key: String, member: String): Double? {
+        purgeIfExpired(key)
+        return when (val entry = store[key]) {
+            null -> null
+            is RedisValue.ZSetVal -> entry.scores[member]
+            else -> throw RedisWrongTypeException()
+        }
+    }
+
+    /**
+     * Sorted Set에서 지정한 멤버의 오름차순 순위(0-based)를 반환합니다.
+     */
+    fun zrank(key: String, member: String): Long? {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return null
+        if (entry !is RedisValue.ZSetVal) throw RedisWrongTypeException()
+
+        val score = entry.scores[member] ?: return null
+        return entry.sorted.headSet(ZSetEntry(member, score), false).size.toLong()
+    }
+
+    /**
+     * Sorted Set의 [start]부터 [stop]까지(양 끝 포함)의 (member, score) 목록을 반환합니다.
+     * [reverse]가 true이면 점수 내림차순으로 정렬된 범위를 반환합니다.
+     */
+    fun zrange(key: String, start: Int, stop: Int, reverse: Boolean = false): List<Pair<String, Double>> {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return emptyList()
+        if (entry !is RedisValue.ZSetVal) throw RedisWrongTypeException()
+
+        val ordered = if (reverse) entry.sorted.descendingSet().toList() else entry.sorted.toList()
+        val size = ordered.size
+        if (size == 0) return emptyList()
+
+        val normalizedStart = (if (start < 0) size + start else start).coerceAtLeast(0)
+        val normalizedStop = (if (stop < 0) size + stop else stop).coerceAtMost(size - 1)
+        if (normalizedStart > normalizedStop || normalizedStart >= size) {
+            return emptyList()
+        }
+
+        val result = ArrayList<Pair<String, Double>>(normalizedStop - normalizedStart + 1)
+        for (i in normalizedStart..normalizedStop) {
+            val item = ordered[i]
+            result.add(item.member to item.score)
+        }
+        return result
+    }
+
+    /**
+     * Sorted Set에서 지정한 멤버들을 삭제하고 실제로 삭제된 개수를 반환합니다.
+     * 모든 멤버가 삭제되면 키 자체도 함께 제거합니다.
+     */
+    fun zrem(key: String, members: List<String>): Long {
+        purgeIfExpired(key)
+        val entry = store[key] ?: return 0L
+        if (entry !is RedisValue.ZSetVal) throw RedisWrongTypeException()
+
+        var removedCount = 0L
+        for (member in members) {
+            val oldScore = entry.scores.remove(member)
+            if (oldScore != null) {
+                entry.sorted.remove(ZSetEntry(member, oldScore))
+                removedCount++
+            }
+        }
+        if (entry.scores.isEmpty()) {
+            store.remove(key)
+            expires.remove(key)
+        }
+        return removedCount
     }
 
     /**

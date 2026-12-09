@@ -150,3 +150,19 @@ Redis 클라이언트(`redis-cli`, Spring Lettuce)와 서버가 주고받는 텍
   * `RedisDatabase.set()` 시작 시점에 `purgeIfExpired(key)`를 먼저 호출합니다. 이전 락 소유자가 장애로 락을 해제하지 못했더라도 TTL이 지나면 `NX` 조건이 키가 없는 것으로 판단하고 새 요청에 락을 부여합니다.
 * **AOF 무효 쓰기 기록 차단**
   * `SET ... NX`가 조건 불충족으로 `RespValue.NULL`을 반환한 경우에는 실제로 메모리 상태가 변하지 않았으므로 `MiniRedisServer`가 AOF 파일에 기록하지 않도록 걸러냈습니다.
+
+---
+
+## 10. `HashMap` + `TreeSet` 이중 인덱스 기반 Sorted Set (Phase 8-2)
+
+### 무엇을 구현했는가
+실시간 랭킹 보드와 점수 기반 범위 조회에 사용하는 `Sorted Set` 자료구조(`ZADD`, `ZRANGE`, `ZREVRANGE`, `ZSCORE`, `ZRANK`, `ZREM`)를 구현하고, Spring Boot의 `opsForZSet()`과 연동했습니다.
+
+### 어떻게 구현했는가
+* **실제 Redis와 동일한 이중 인덱스 구조 (`ZSetVal`)**
+  * 실제 Redis의 Sorted Set은 멤버별 점수를 O(1)에 찾는 **Hash Table**과 점수 순서를 O(log N)에 유지하는 **Skip List** 두 자료구조를 함께 유지합니다.
+  * Mini Redis에서도 같은 원리를 적용해 `scores: HashMap<String, Double>`과 `sorted: TreeSet<ZSetEntry>`를 조합했습니다.
+  * `ZSCORE`는 `HashMap`에서 O(1)로 즉시 응답하고, `ZADD`로 기존 멤버의 점수를 갱신할 때는 `scores`에서 이전 점수를 찾아 `TreeSet`에서 기존 엔트리를 제거한 뒤 새 점수 엔트리를 삽입합니다.
+* **점수 오름차순과 동점 사전순 비교 (`ZSetEntry`)**
+  * `Comparable<ZSetEntry>`에서 `score`를 먼저 비교하고 동점이면 `member`를 사전순으로 비교해 Redis 표준 정렬 규칙을 그대로 맞췄습니다.
+  * 마지막 멤버가 `ZREM`으로 제거되어 비게 되면 다른 컬렉션 자료구조와 마찬가지로 키와 TTL을 함께 정리합니다.

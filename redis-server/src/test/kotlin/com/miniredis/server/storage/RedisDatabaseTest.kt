@@ -185,5 +185,33 @@ class RedisDatabaseTest {
         assertEquals("owner-3", database.get("lock:order"))
         assertFalse(database.set("lock:missing", "owner-3", condition = SetCondition.ONLY_IF_EXISTS))
     }
+
+    @Test
+    @DisplayName("Sorted Set은 점수 오름차순과 동점 시 사전순으로 정렬하고 점수 갱신 및 삭제 후 자동 정리가 동작한다")
+    fun sortedSetOperationsAndTieBreaking() {
+        assertEquals(
+            3L,
+            database.zadd("ranking", listOf(100.0 to "bob", 100.0 to "alice", 250.5 to "charlie"))
+        )
+        // 동점(100.0)이면 사전순으로 alice가 bob보다 앞선다
+        assertEquals(
+            listOf("alice" to 100.0, "bob" to 100.0, "charlie" to 250.5),
+            database.zrange("ranking", 0, -1)
+        )
+        assertEquals(0L, database.zrank("ranking", "alice"))
+        assertEquals(1L, database.zrank("ranking", "bob"))
+        assertEquals(250.5, database.zscore("ranking", "charlie"))
+
+        // 기존 멤버(bob)의 점수를 300.0으로 갱신하면 추가 개수는 0이고 1등으로 올라간다
+        assertEquals(0L, database.zadd("ranking", listOf(300.0 to "bob")))
+        assertEquals(
+            listOf("bob" to 300.0, "charlie" to 250.5),
+            database.zrange("ranking", 0, 1, reverse = true)
+        )
+
+        // 모든 멤버 삭제 시 키도 함께 정리된다
+        assertEquals(3L, database.zrem("ranking", listOf("alice", "bob", "charlie", "ghost")))
+        assertEquals(0L, database.exists(listOf("ranking")))
+    }
 }
 

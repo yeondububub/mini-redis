@@ -79,5 +79,28 @@ class RedisCacheService(
 
     fun lrange(key: String, start: Long, end: Long): List<String> =
         redisTemplate.opsForList().range(key, start, end).orEmpty()
+
+    fun zadd(key: String, member: String, score: Double): Boolean =
+        redisTemplate.opsForZSet().add(key, member, score) == true
+
+    fun zrevrange(key: String, start: Long, end: Long): List<String> =
+        redisTemplate.opsForZSet().reverseRange(key, start, end)?.toList().orEmpty()
+
+    fun zrevrangeWithScores(key: String, start: Long, end: Long): List<Pair<String, Double>> =
+        redisTemplate.opsForZSet().reverseRangeWithScores(key, start, end)
+            ?.mapNotNull { tuple ->
+                val value = tuple.value
+                val score = tuple.score
+                if (value != null && score != null) value to score else null
+            }.orEmpty()
+
+    fun zscore(key: String, member: String): Double? =
+        redisTemplate.opsForZSet().score(key, member)
+
+    fun zrank(key: String, member: String): Long? =
+        redisTemplate.opsForZSet().rank(key, member)
+
+    fun zrem(key: String, vararg members: String): Long =
+        redisTemplate.opsForZSet().remove(key, *members) ?: 0L
 }
 

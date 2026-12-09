@@ -61,6 +61,7 @@ class AofManager(
             "EXPIRE", "PEXPIRE", "PERSIST",
             "HSET", "HDEL",
             "LPUSH", "RPUSH", "LPOP", "RPOP",
+            "ZADD", "ZREM",
             "FLUSHDB", "FLUSHALL"
         )
     }

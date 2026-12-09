@@ -227,6 +227,36 @@ class CommandDispatcherTest {
     }
 
     @Test
+    @DisplayName("ZADD, ZRANGE, ZREVRANGE, ZSCORE, ZRANK, ZREM 명령어로 랭킹 데이터를 조작할 수 있다")
+    fun sortedSetCommands() {
+        assertEquals(
+            RespValue.Integer(3L),
+            dispatcher.dispatch(commandOf("ZADD", "leaderboard", "100", "kim", "250", "lee", "180", "park"))
+        )
+        assertEquals(
+            RespValue.Array(
+                RespValue.BulkString("kim"),
+                RespValue.BulkString("park"),
+                RespValue.BulkString("lee")
+            ),
+            dispatcher.dispatch(commandOf("ZRANGE", "leaderboard", "0", "-1"))
+        )
+        assertEquals(
+            RespValue.Array(
+                RespValue.BulkString("lee"),
+                RespValue.BulkString("250"),
+                RespValue.BulkString("park"),
+                RespValue.BulkString("180")
+            ),
+            dispatcher.dispatch(commandOf("ZREVRANGE", "leaderboard", "0", "1", "WITHSCORES"))
+        )
+        assertEquals(RespValue.BulkString("180"), dispatcher.dispatch(commandOf("ZSCORE", "leaderboard", "park")))
+        assertEquals(RespValue.Integer(1L), dispatcher.dispatch(commandOf("ZRANK", "leaderboard", "park")))
+        assertEquals(RespValue.NULL, dispatcher.dispatch(commandOf("ZRANK", "leaderboard", "unknown")))
+        assertEquals(RespValue.Integer(1L), dispatcher.dispatch(commandOf("ZREM", "leaderboard", "kim")))
+    }
+
+    @Test
     @DisplayName("지원하는 모든 명령어가 README.md에 문서화되어 있는지 검증한다")
     fun allSupportedCommandsAreDocumentedInReadme() {
         val readmeFile = listOf(File("../README.md"), File("README.md"))
