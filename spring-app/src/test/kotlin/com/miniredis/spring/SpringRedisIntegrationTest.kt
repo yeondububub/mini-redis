@@ -1,6 +1,7 @@
 package com.miniredis.spring
 
 import com.miniredis.server.MiniRedisServer
+import com.miniredis.spring.service.ProductCatalogService
 import com.miniredis.spring.service.RedisCacheService
 import com.miniredis.spring.service.RedisLockService
 import org.junit.jupiter.api.AfterAll
@@ -28,6 +29,9 @@ class SpringRedisIntegrationTest {
 
     @Autowired
     private lateinit var redisLockService: RedisLockService
+
+    @Autowired
+    private lateinit var productCatalogService: ProductCatalogService
 
     @Test
     @DisplayName("스프링 부트가 직접 만든 MiniRedisServer에 연결되어 PING-PONG을 주고받는다")
@@ -172,6 +176,31 @@ class SpringRedisIntegrationTest {
         assertEquals(240.0, redisCacheService.zscore(key, "player-c"))
         assertEquals(1L, redisCacheService.zrank(key, "player-c"))
         assertEquals(1L, redisCacheService.zrem(key, "player-a"))
+    }
+
+    @Test
+    @DisplayName("@Cacheable 호출 시 최초 1회만 원본 로직이 실행되고 이후에는 MiniRedis 캐시에서 반환되며 @CacheEvict로 무효화된다")
+    fun springCacheableAndCacheEvictWithMiniRedis() {
+        val productId = "laptop-2026"
+        val cacheKey = "products::$productId"
+        redisCacheService.delete(cacheKey)
+        productCatalogService.resetLookupCount()
+
+        assertEquals("Product-$productId", productCatalogService.findProductName(productId))
+        assertEquals(1, productCatalogService.getLookupCount())
+        assertTrue(redisCacheService.exists(cacheKey))
+
+        // 두 번째 호출은 MiniRedis 캐시 히트로 원본 메서드를 실행하지 않음
+        assertEquals("Product-$productId", productCatalogService.findProductName(productId))
+        assertEquals(1, productCatalogService.getLookupCount())
+
+        // @CacheEvict 호출 시 MiniRedis에서 캐시 키 삭제
+        productCatalogService.evictProduct(productId)
+        assertFalse(redisCacheService.exists(cacheKey))
+
+        // 캐시 삭제 후 다시 호출하면 원본 메서드가 재실행됨
+        assertEquals("Product-$productId", productCatalogService.findProductName(productId))
+        assertEquals(2, productCatalogService.getLookupCount())
     }
 
     companion object {

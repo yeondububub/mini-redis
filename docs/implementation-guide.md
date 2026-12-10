@@ -166,3 +166,19 @@ Redis 클라이언트(`redis-cli`, Spring Lettuce)와 서버가 주고받는 텍
 * **점수 오름차순과 동점 사전순 비교 (`ZSetEntry`)**
   * `Comparable<ZSetEntry>`에서 `score`를 먼저 비교하고 동점이면 `member`를 사전순으로 비교해 Redis 표준 정렬 규칙을 그대로 맞췄습니다.
   * 마지막 멤버가 `ZREM`으로 제거되어 비게 되면 다른 컬렉션 자료구조와 마찬가지로 키와 TTL을 함께 정리합니다.
+
+---
+
+## 11. Spring `@Cacheable`, `@CacheEvict` 캐시 추상화 연동 (Phase 8-3)
+
+### 무엇을 구현했는가
+Spring Framework의 선언적 캐시 어노테이션(`@EnableCaching`, `@Cacheable`, `@CacheEvict`)이 내부적으로 우리 Mini Redis 서버와 통신하여 캐시 히트, 캐시 미스 저장, 캐시 무효화를 수행하도록 연동했습니다.
+
+### 어떻게 구현했는가
+* **UTF-8 JSON 기반 직렬화 설정 (`RedisCacheConfig.kt`)**
+  * `RedisCacheConfiguration.defaultCacheConfig()`는 기본값으로 바이너리 형식의 `JdkSerializationRedisSerializer`를 사용합니다.
+  * Mini Redis의 문자열 저장소는 UTF-8 텍스트 기반이며 실무에서도 가독성과 호환성을 위해 JSON 직렬화를 표준으로 사용하므로, 키에는 `StringRedisSerializer`, 값에는 `GenericJackson2JsonRedisSerializer`를 적용했습니다.
+* **AOP 프록시와 Mini Redis 명령어 흐름 검증 (`ProductCatalogService.kt`)**
+  * `@Cacheable(cacheNames = ["products"], key = "#productId")` 호출 시 Spring의 `RedisCacheManager`가 Mini Redis로 `GET products::<id>`를 먼저 조회합니다.
+  * 캐시 미스이면 메서드 본문을 실행한 뒤 `PSETEX` 또는 `SET ... PX`로 5분 TTL과 함께 저장하고, 다음 호출부터는 `GET`으로 캐시 히트하여 메서드 본문 실행을 건너뜁니다.
+  * `@CacheEvict` 호출 시에는 `DEL products::<id>`를 전송해 캐시를 즉시 무효화합니다.
