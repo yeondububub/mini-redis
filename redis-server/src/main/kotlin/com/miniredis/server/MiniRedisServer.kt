@@ -24,7 +24,8 @@ import java.nio.channels.SocketChannel
 class MiniRedisServer(
     val port: Int = DEFAULT_PORT,
     private val database: RedisDatabase = RedisDatabase(),
-    private val commandDispatcher: CommandDispatcher = CommandDispatcher(database),
+    enableCommandLogging: Boolean = false,
+    private val commandDispatcher: CommandDispatcher = CommandDispatcher(database, enableCommandLogging),
     private val aofManager: AofManager? = null
 ) {
     @Volatile
@@ -105,6 +106,7 @@ class MiniRedisServer(
         val srvChannel = key.channel() as ServerSocketChannel
         val clientChannel = srvChannel.accept() ?: return
         clientChannel.configureBlocking(false)
+        clientChannel.setOption(StandardSocketOptions.TCP_NODELAY, true)
         // 각 클라이언트 채널마다 조각난 패킷을 모아둘 누적 버퍼(ByteArrayOutputStream)를 연결
         clientChannel.register(sel, SelectionKey.OP_READ, ByteArrayOutputStream())
         println("[MiniRedis] 클라이언트 연결됨: ${clientChannel.remoteAddress}")
@@ -129,24 +131,28 @@ class MiniRedisServer(
         }
         if (bytesRead == 0) return
 
-        readBuffer.flip()
-        val chunk = ByteArray(readBuffer.remaining())
-        readBuffer.get(chunk)
-        sessionBuffer.write(chunk)
+        // Fast path: 이전 조각 데이터가 없다면 중간 ByteArray 복사 없이 readBuffer backing array를 직접 파싱
+        val input = if (sessionBuffer.size() == 0) {
+            ByteArrayInputStream(readBuffer.array(), 0, bytesRead)
+        } else {
+            sessionBuffer.write(readBuffer.array(), 0, bytesRead)
+            val merged = ByteArrayInputStream(sessionBuffer.toByteArray())
+            sessionBuffer.reset()
+            merged
+        }
 
-        processBufferedCommands(clientChannel, sessionBuffer)
+        processBufferedCommands(clientChannel, input, sessionBuffer)
     }
 
     /**
-     * 클라이언트 누적 버퍼에 쌓인 데이터에서 완성된 RESP 명령어들을 순서대로 파싱하고 실행합니다.
+     * 입력 스트림에서 완성된 RESP 명령어들을 순서대로 파싱하고 실행합니다.
      * 한 번에 여러 명령어가 들어온 경우(Pipelining) 모두 처리하고, 아직 덜 도착한 조각 데이터는 버퍼에 남겨둡니다.
      */
     private fun processBufferedCommands(
         clientChannel: SocketChannel,
+        input: ByteArrayInputStream,
         sessionBuffer: ByteArrayOutputStream
     ) {
-        val input = ByteArrayInputStream(sessionBuffer.toByteArray())
-
         while (input.available() > 0) {
             input.mark(Int.MAX_VALUE)
             val request = try {
@@ -165,7 +171,6 @@ class MiniRedisServer(
             writeAll(clientChannel, ByteBuffer.wrap(responseBytes))
         }
 
-        sessionBuffer.reset()
         if (input.available() > 0) {
             sessionBuffer.write(input.readAllBytes())
         }

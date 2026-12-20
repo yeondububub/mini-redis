@@ -9,7 +9,8 @@ import com.miniredis.server.storage.SetCondition
  * 클라이언트가 보낸 RESP 명령어 요청을 해석하고 실행하여 응답([RespValue])을 반환하는 디스패처.
  */
 class CommandDispatcher(
-    private val database: RedisDatabase = RedisDatabase()
+    private val database: RedisDatabase = RedisDatabase(),
+    private val enableCommandLogging: Boolean = false
 ) {
 
     fun dispatch(request: RespValue): RespValue {
@@ -21,7 +22,9 @@ class CommandDispatcher(
             ?: return RespValue.Error("ERR invalid command name")
         val args = request.elements.drop(1).map { it.asString() ?: "" }
 
-        println("[MiniRedis] 명령어 수신: $command ${args.joinToString(" ")}".trim())
+        if (enableCommandLogging) {
+            println("[MiniRedis] 명령어 수신: $command ${args.joinToString(" ")}".trim())
+        }
 
         return try {
             when (command) {

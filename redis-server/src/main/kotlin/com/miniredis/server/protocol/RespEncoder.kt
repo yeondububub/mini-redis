@@ -5,6 +5,9 @@ package com.miniredis.server.protocol
  */
 object RespEncoder {
     private const val CRLF = "\r\n"
+    private val OK_BYTES = "+OK\r\n".toByteArray(Charsets.UTF_8)
+    private val PONG_BYTES = "+PONG\r\n".toByteArray(Charsets.UTF_8)
+    private val NULL_BYTES = "\$-1\r\n".toByteArray(Charsets.UTF_8)
 
     fun encode(value: RespValue): String = when (value) {
         is RespValue.SimpleString -> "+${value.value}$CRLF"
@@ -14,8 +17,12 @@ object RespEncoder {
         is RespValue.Array -> encodeArray(value.elements)
     }
 
-    fun encodeToBytes(value: RespValue): ByteArray =
-        encode(value).toByteArray(Charsets.UTF_8)
+    fun encodeToBytes(value: RespValue): ByteArray = when (value) {
+        RespValue.OK -> OK_BYTES
+        RespValue.PONG -> PONG_BYTES
+        RespValue.NULL -> NULL_BYTES
+        else -> encode(value).toByteArray(Charsets.UTF_8)
+    }
 
     private fun encodeBulkString(text: String?): String {
         if (text == null) {
