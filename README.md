@@ -7,10 +7,11 @@ Kotlin과 Java NIO `Selector` 기반의 싱글 스레드 이벤트 루프로 직
 * `redis-server` 모듈은 RESP2 프로토콜 파서, 싱글 스레드 이벤트 루프 네트워크 엔진, 인메모리 저장소, TTL 만료 처리기를 포함합니다.
 * `spring-app` 모듈은 Spring Boot 3.4와 `StringRedisTemplate`을 사용해 `redis-server`의 6379 포트에 연결하는 클라이언트 애플리케이션입니다.
 * 자세한 단계별 구현 원리와 기술 선택 배경은 [docs/implementation-guide.md](docs/implementation-guide.md)에 정리되어 있습니다.
+* 멀티 클라이언트 부하 테스트(`GET` 113,056 ops/sec, `p99` 0.166ms) 및 핫 패스 최적화 분석 결과는 [docs/benchmark-report.md](docs/benchmark-report.md)에서 확인할 수 있습니다.
 
 ## 서버 실행 및 접속 방법
 
-1. `redis-server` 모듈의 `com.miniredis.server.MainKt`를 실행하면 `6379` 포트로 서버가 기동됩니다. 쓰기 명령어는 `appendonly.aof` 파일에 자동 기록되며 재시작 시 이전 데이터가 복구됩니다.
+1. `redis-server` 모듈의 `com.miniredis.server.MainKt`를 실행하면 `6379` 포트로 서버가 기동됩니다. 쓰기 명령어는 `appendonly.aof` 파일에 자동 기록되며 재시작 시 이전 데이터가 복구됩니다. 명령어 수신 로그를 콘솔에 출력하려면 `--log` 인자를 함께 전달합니다.
 2. 터미널에서 `nc` 또는 `redis-cli`로 접속해 명령어를 전송할 수 있습니다:
 
 ```bash
